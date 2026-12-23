@@ -47,8 +47,7 @@ public class Finto {
 '@ -Encoding Ascii
 Push-Location $work
 & javac Finto.java
-& jar --create --file $Jar --main-class Finto Finto.class 'Finto$1.class' 2>$null
-if (-not (Test-Path 'Finto$1.class')) { & jar --create --file $Jar --main-class Finto Finto.class }
+& jar --create --file $Jar --main-class Finto Finto.class
 Pop-Location
 $received = Join-Path $env:TEMP 'docqa-ambiente.txt'
 
