@@ -77,6 +77,11 @@ Poi apri <http://localhost:8080> e crea un account. In IntelliJ basta aprire `ba
 I parametri (modelli, dimensione dei blocchi, registrazioni aperte) sono in
 `backend/src/main/resources/application.yml`.
 
+## Usarlo da fuori casa
+
+Il branch `deploy` aggiunge un pannello per Windows che accende e spegne tutto e rende il server raggiungibile da
+internet, con un solo account: vedi [online/README.md](online/README.md).
+
 ## Test
 
 ```bash
@@ -91,8 +96,7 @@ La CI esegue entrambi a ogni push, con un database PostgreSQL vero.
 - I PDF scansionati, senza testo, non vengono letti: manca l'OCR.
 - Senza una GPU lo studio di un libro intero può richiedere ore, ma si può già fare domande appena è indicizzato.
 - La qualità di concetti e valutazioni dipende dal modello: con 3 miliardi di parametri gli errori capitano.
-- Prima di esporre il server su internet servono un limite ai tentativi di accesso, `docqa.registration-open: false`
-  e una password del database diversa da quella di sviluppo.
+- Il server è raggiungibile solo quando il computer che lo ospita è acceso.
 
 ## Prossimi passi
 

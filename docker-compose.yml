@@ -6,7 +6,8 @@ services:
       POSTGRES_USER: docqa
       POSTGRES_PASSWORD: docqa_dev
     ports:
-      - "5432:5432"
+      # Solo da questo computer: il database non deve essere raggiungibile dalla rete
+      - "127.0.0.1:5432:5432"
     volumes:
       - docqa-db:/var/lib/postgresql/data
 

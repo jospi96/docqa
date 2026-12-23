@@ -7,3 +7,6 @@ target/
 
 # PDF caricati dagli utenti: non vanno mai pubblicati
 storage/
+
+# Log e stato del pannello
+online/.run/

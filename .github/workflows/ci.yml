@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, deploy]
   pull_request:
 
 permissions:
@@ -40,3 +40,27 @@ jobs:
           java -jar backend/target/docqa-backend-0.0.1-SNAPSHOT.jar > app.log 2>&1 &
           for _ in $(seq 60); do curl -sf http://localhost:8080/api/auth/me > /dev/null && break; sleep 1; done
           scripts/smoke-test.sh || { tail -n 80 app.log; exit 1; }
+          kill %1; wait %1 || true
+      - name: Prova della configurazione online
+        env:
+          SPRING_PROFILES_ACTIVE: online
+          DOCQA_OWNER_USERNAME: proprietario
+          DOCQA_OWNER_PASSWORD: password-solo-per-la-prova
+        run: |
+          java -jar backend/target/docqa-backend-0.0.1-SNAPSHOT.jar > online.log 2>&1 &
+          for _ in $(seq 60); do curl -sf http://localhost:8080/api/auth/me > /dev/null && break; sleep 1; done
+          scripts/smoke-test-online.sh || { tail -n 80 online.log; exit 1; }
+
+  pannello:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Prova del pannello con servizi simulati
+        shell: powershell
+        run: online\test\test-panel.ps1

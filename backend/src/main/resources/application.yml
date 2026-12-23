@@ -22,6 +22,8 @@ docqa:
   storage-dir: storage
   # Da mettere a false prima di rendere il server raggiungibile da internet
   registration-open: true
+  # Con true può accedere solo il primo account registrato
+  single-user: false
   chunk-size: 800
   chunk-overlap: 100
   ollama:

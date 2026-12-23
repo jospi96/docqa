@@ -1,0 +1,14 @@
+# Server raggiungibile da internet attraverso Tailscale Funnel, avviato dal pannello in online/
+server:
+  # Solo Tailscale, che gira sullo stesso computer, può raggiungere direttamente il server
+  address: 127.0.0.1
+  # Tailscale riscrive X-Forwarded-For con l'indirizzo reale di chi si collega
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+
+docqa:
+  registration-open: false
+  single-user: true

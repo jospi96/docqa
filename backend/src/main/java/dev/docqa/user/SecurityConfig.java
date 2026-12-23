@@ -8,6 +8,7 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -18,8 +19,10 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 @Configuration
 public class SecurityConfig {
 
+	static final String LOGIN_URL = "/api/auth/login";
+
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, LoginLimiter limiter) throws Exception {
 		// Con il nome a null il token viene caricato subito, così il cookie c'è già alla prima richiesta.
 		CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
 		csrfHandler.setCsrfRequestAttributeName(null);
@@ -32,9 +35,16 @@ public class SecurityConfig {
 				.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
 				.csrfTokenRequestHandler(csrfHandler));
 		http.formLogin(login -> login
-				.loginProcessingUrl("/api/auth/login")
-				.successHandler((request, response, authentication) -> response.setStatus(204))
-				.failureHandler((request, response, exception) -> response.setStatus(401)));
+				.loginProcessingUrl(LOGIN_URL)
+				.successHandler((request, response, authentication) -> {
+					limiter.succeeded(request.getRemoteAddr());
+					response.setStatus(204);
+				})
+				.failureHandler((request, response, exception) -> {
+					limiter.failed(request.getRemoteAddr());
+					response.setStatus(401);
+				}));
+		http.addFilterBefore(new LoginLimitFilter(limiter), UsernamePasswordAuthenticationFilter.class);
 		http.logout(logout -> logout
 				.logoutUrl("/api/auth/logout")
 				.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)));
