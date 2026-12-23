@@ -455,11 +455,15 @@ function mapItem(summary) {
     element('span', { css: 'actions' }, element('span', { css: 'small', text: formatDate(summary.createdAt) }), remove)));
 }
 
-const COLUMN_WIDTH = 270;
-const ROW_HEIGHT = 62;
+const COLUMN_WIDTH = 330;
+const ROW_GAP = 18;
 
-/** Albero da sinistra a destra: ogni livello è una colonna, ogni foglia una riga. */
-function treePositions(root, edges) {
+const boxHeight = (name) => 8 + 18 * Math.ceil(name.length / 13);
+
+/** Albero da sinistra a destra: ogni livello è una colonna e ogni ramo occupa lo spazio che gli serve. */
+function treePositions(nodes, edges) {
+  const heights = new Map(nodes.map((n) => [n.id, boxHeight(n.name) + 20]));
+  const root = nodes[0].id;
   const children = new Map([[root, []]]);
   const queue = [root];
   while (queue.length) {
@@ -473,16 +477,19 @@ function treePositions(root, edges) {
       }
     }
   }
+  const space = (node) => Math.max(heights.get(node) + ROW_GAP, children.get(node).reduce((sum, c) => sum + space(c), 0));
   const positions = {};
-  let rows = 0;
-  const place = (node, depth) => {
-    const below = children.get(node).map((child) => place(child, depth + 1));
-    const y = below.length ? (below[0] + below[below.length - 1]) / 2 : rows++ * ROW_HEIGHT;
-    positions[node] = { x: depth * COLUMN_WIDTH, y };
-    return y;
+  const place = (node, depth, top) => {
+    const own = space(node);
+    positions[node] = { x: depth * COLUMN_WIDTH, y: top + own / 2 };
+    let y = top + (own - children.get(node).reduce((sum, c) => sum + space(c), 0)) / 2;
+    for (const child of children.get(node)) {
+      place(child, depth + 1, y);
+      y += space(child);
+    }
   };
-  place(root, 0);
-  return { positions, rows };
+  place(root, 0, 0);
+  return { positions, height: space(root) };
 }
 
 function showMap({ id, title, content }) {
@@ -490,13 +497,13 @@ function showMap({ id, title, content }) {
   $('map-view').hidden = false;
   map?.destroy();
   const root = content.nodes[0].id;
-  const { positions, rows } = treePositions(root, content.edges);
-  $('map').style.height = Math.max(320, rows * ROW_HEIGHT + 60) + 'px';
+  const { positions, height } = treePositions(content.nodes, content.edges);
+  $('map').style.height = Math.max(320, height + 60) + 'px';
   map = cytoscape({
     container: $('map'),
     data: { id },
     elements: [
-      ...content.nodes.map((n) => ({ data: { id: n.id, name: n.name, height: 6 + 17 * Math.ceil(n.name.length / 14) }, classes: n.id === root ? 'root' : '' })),
+      ...content.nodes.map((n) => ({ data: { id: n.id, name: n.name, height: boxHeight(n.name) }, classes: n.id === root ? 'root' : '' })),
       ...content.edges.map((e) => ({ data: { source: e.source, target: e.target, label: e.label } }))
     ],
     minZoom: 0.2,
@@ -506,7 +513,8 @@ function showMap({ id, title, content }) {
     style: [
       { selector: 'node', style: { shape: 'round-rectangle', width: 120, height: 'data(height)', padding: 10, 'background-color': COLORS.pale, 'border-width': 1, 'border-color': '#8fb9b1', label: 'data(name)', 'font-family': FONT, 'font-size': 14, color: COLORS.ink, 'text-valign': 'center', 'text-wrap': 'wrap', 'text-max-width': 115 } },
       { selector: 'node.root', style: { 'background-color': COLORS.petrol, 'border-color': COLORS.petrol, color: '#fff', 'font-weight': 'bold' } },
-      { selector: 'edge', style: { width: 1.5, 'line-color': COLORS.line, 'target-arrow-color': COLORS.line, 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', label: 'data(label)', 'font-family': FONT, 'font-size': 12, color: COLORS.muted, 'text-background-color': '#fff', 'text-background-opacity': 1, 'text-background-padding': 2, 'text-wrap': 'wrap', 'text-max-width': 100 } }
+      // Ad angolo retto, con la scritta sull'ultimo tratto: ogni relazione resta sulla riga del suo concetto
+      { selector: 'edge', style: { width: 1.5, 'line-color': COLORS.line, 'target-arrow-color': COLORS.line, 'target-arrow-shape': 'triangle', 'curve-style': 'taxi', 'taxi-direction': 'rightward', 'taxi-turn': 28, 'target-label': 'data(label)', 'target-text-offset': 82, 'font-family': FONT, 'font-size': 12, color: COLORS.muted, 'text-background-color': '#fff', 'text-background-opacity': 1, 'text-background-padding': 2, 'text-wrap': 'wrap', 'text-max-width': 105 } }
     ],
     layout: { name: 'preset', positions: (node) => positions[node.id()], padding: 30 }
   });

@@ -1,6 +1,7 @@
 package dev.docqa.quiz;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,7 +26,8 @@ public class QuizService {
 			Dal passaggio fornito ricava UNA domanda su un concetto importante.
 			Regole:
 			- la risposta deve trovarsi nel passaggio;
-			- la domanda deve capirsi da sola: non scrivere "secondo il passaggio" o "nel testo";
+			- la domanda è sull'argomento, non sul passaggio, e deve capirsi da sola;
+			- la domanda è precisa e ha una sola risposta corretta;
 			- la risposta attesa è breve, una o due frasi.
 			""";
 
@@ -39,13 +41,14 @@ public class QuizService {
 			Nel commento, in una o due frasi rivolte allo studente, spiega che cosa va bene e che cosa manca.
 			""";
 
-	private static final Map<String, Object> QUESTION_SCHEMA = StructuredModel.object(Map.of(
-			"domanda", StructuredModel.text(),
-			"risposta", StructuredModel.text()));
+	private static final Map<String, Object> QUESTION_SCHEMA = StructuredModel.object(
+			StructuredModel.field("domanda", StructuredModel.text()),
+			StructuredModel.field("risposta", StructuredModel.text()));
 
-	private static final Map<String, Object> EVALUATION_SCHEMA = StructuredModel.object(Map.of(
-			"commento", StructuredModel.text(),
-			"verdetto", Map.of("type", "string", "enum", List.of("CORRETTA", "PARZIALE", "SBAGLIATA"))));
+	private static final Map<String, Object> EVALUATION_SCHEMA = StructuredModel.object(
+			StructuredModel.field("commento", StructuredModel.text()),
+			StructuredModel.field("verdetto",
+					Map.of("type", "string", "enum", List.of("CORRETTA", "PARZIALE", "SBAGLIATA"))));
 
 	public enum Verdict {
 		CORRETTA, PARZIALE, SBAGLIATA
@@ -96,10 +99,11 @@ public class QuizService {
 			throw StructuredModel.invalidOutput();
 		}
 
+		String question = withoutReferences(generated.domanda());
 		Long id = jdbc.queryForObject(
 				"INSERT INTO quiz_question (chunk_id, question, expected_answer) VALUES (?, ?, ?) RETURNING id",
-				Long.class, passage.chunkId(), generated.domanda().trim(), generated.risposta().trim());
-		return new NextQuestion(id, generated.domanda().trim());
+				Long.class, passage.chunkId(), question, generated.risposta().trim());
+		return new NextQuestion(id, question);
 	}
 
 	/** Una risposta vuota vale come "non lo so": mostra la soluzione senza chiamare il modello. */
@@ -147,6 +151,14 @@ public class QuizService {
 				ownerId, documentId, documentId, MIN_USEFUL_LENGTH).stream().findFirst()
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 						"Documento non trovato o senza testo"));
+	}
+
+	/** Toglie "secondo il testo" e simili: chi risponde non ha il passaggio davanti. */
+	static String withoutReferences(String question) {
+		String clean = question
+				.replaceAll("(?iU),?\\s*\\b(secondo|in base a|nel|dal)l?\\s*(il|al)?\\s*(testo|passaggio)(\\s+(fornito|dato))?\\b,?", "")
+				.replaceAll("\\s+", " ").replace(" ?", "?").trim();
+		return clean.isEmpty() ? question.trim() : clean.substring(0, 1).toUpperCase(Locale.ITALIAN) + clean.substring(1);
 	}
 
 	private static boolean isBlank(String text) {

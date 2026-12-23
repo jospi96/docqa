@@ -1,7 +1,9 @@
 package dev.docqa.map;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -23,24 +25,41 @@ public class ConceptMapService {
 	private static final int PASSAGES = 8;
 	private static final int MAX_TOPIC_LENGTH = 200;
 
+	private static final int MIN_LINKS = 3;
+	private static final int MAX_NAME_WORDS = 5;
+	private static final int MAX_TEXT_LENGTH = 40;
+
 	private static final String PROMPT = """
 			Crea una mappa concettuale per studiare, in italiano, basata SOLO sui passaggi forniti.
-			- titolo: il tema centrale, da 1 a 5 parole.
-			- collegamenti: da 8 a 16. Ognuno unisce due concetti brevi (da 1 a 4 parole) con una relazione
-			  (un verbo o una breve locuzione).
-			Parti dal titolo: i primi collegamenti hanno "da" uguale al titolo e portano ai temi principali;
-			gli altri partono da un tema principale e portano ai dettagli.
-			Per lo stesso concetto usa sempre lo stesso nome.
+			- titolo: il tema centrale, da 1 a 4 parole.
+			- rami: da 3 a 6 temi principali, collegati al titolo.
+			- dettagli: da 1 a 4 per ogni ramo, collegati al concetto del ramo.
+			"concetto" è sempre un nome, da 1 a 4 parole, mai una frase e mai un verbo.
+			"legame" è il verbo o la breve locuzione che unisce i due concetti.
+			Letti di seguito, concetto di partenza, legame e concetto di arrivo formano una frase vera secondo i passaggi.
+
+			Esempio di forma, su un altro argomento:
+			{"titolo":"Vulcano","rami":[
+			{"legame":"erutta","concetto":"Lava","dettagli":[{"legame":"deriva dal","concetto":"Magma"},{"legame":"si raffredda in","concetto":"Basalto"}]},
+			{"legame":"può essere","concetto":"Vulcano a scudo","dettagli":[{"legame":"ha","concetto":"Pendii dolci"}]}]}
 			""";
 
-	private static final Map<String, Object> SCHEMA = StructuredModel.object(Map.of(
-			"titolo", StructuredModel.text(),
-			"collegamenti", StructuredModel.array(StructuredModel.object(Map.of(
-					"da", StructuredModel.text(),
-					"relazione", StructuredModel.text(),
-					"a", StructuredModel.text())), 16)));
+	private static final Map<String, Object> SCHEMA = StructuredModel.object(
+			StructuredModel.field("titolo", StructuredModel.text()),
+			StructuredModel.field("rami", StructuredModel.array(StructuredModel.object(
+					StructuredModel.field("legame", StructuredModel.text()),
+					StructuredModel.field("concetto", StructuredModel.text()),
+					StructuredModel.field("dettagli", StructuredModel.array(StructuredModel.object(
+							StructuredModel.field("legame", StructuredModel.text()),
+							StructuredModel.field("concetto", StructuredModel.text())), 4))), 6)));
 
-	record GeneratedMap(String titolo, List<MapBuilder.Link> collegamenti) {
+	record Detail(String legame, String concetto) {
+	}
+
+	record Branch(String legame, String concetto, List<Detail> dettagli) {
+	}
+
+	record GeneratedMap(String titolo, List<Branch> rami) {
 	}
 
 	public record MapNode(String id, String name) {
@@ -112,16 +131,50 @@ public class ConceptMapService {
 		String prompt = (hasTopic ? "Argomento della mappa: " + topic.trim() + "\n\n" : "")
 				+ "Passaggi:\n" + String.join("\n\n", passages);
 		GeneratedMap generated = model.generate(PROMPT, prompt, SCHEMA, 0.2, GeneratedMap.class);
-		if (ConceptKey.of(generated.titolo()).isEmpty() || generated.collegamenti() == null
-				|| generated.collegamenti().isEmpty()) {
+		String title = hasTopic ? capitalize(topic.trim()) : generated.titolo();
+		if (ConceptKey.of(title).isEmpty()) {
 			throw StructuredModel.invalidOutput();
 		}
-		String title = generated.titolo().trim();
-		MapContent content = MapBuilder.build(title, generated.collegamenti());
+		List<MapBuilder.Link> links = links(title, generated.rami());
+		if (links.size() < MIN_LINKS) {
+			throw StructuredModel.invalidOutput();
+		}
+		title = title.trim();
+		MapContent content = MapBuilder.build(title, links);
 		Long id = jdbc.queryForObject(
 				"INSERT INTO concept_map (owner_id, document_id, title, content) VALUES (?, ?::uuid, ?, ?) RETURNING id",
 				Long.class, ownerId, documentId, title, json.writeValueAsString(content));
 		return new ConceptMap(id, title, content);
+	}
+
+	/** Scarta i riquadri con frasi intere: un modello piccolo a volte li produce lo stesso. */
+	static List<MapBuilder.Link> links(String title, List<Branch> branches) {
+		List<MapBuilder.Link> links = new ArrayList<>();
+		for (Branch branch : branches == null ? List.<Branch>of() : branches) {
+			if (!isName(branch.concetto())) {
+				continue;
+			}
+			links.add(new MapBuilder.Link(title, label(branch.legame()), branch.concetto()));
+			for (Detail detail : branch.dettagli() == null ? List.<Detail>of() : branch.dettagli()) {
+				if (isName(detail.concetto())) {
+					links.add(new MapBuilder.Link(branch.concetto(), label(detail.legame()), detail.concetto()));
+				}
+			}
+		}
+		return links;
+	}
+
+	private static boolean isName(String text) {
+		return text != null && !text.isBlank() && text.length() <= MAX_TEXT_LENGTH
+				&& text.trim().split("\\s+").length <= MAX_NAME_WORDS;
+	}
+
+	private static String label(String text) {
+		return text == null || text.length() > MAX_TEXT_LENGTH ? "" : text;
+	}
+
+	private static String capitalize(String text) {
+		return text.substring(0, 1).toUpperCase(Locale.ITALIAN) + text.substring(1);
 	}
 
 	private List<String> passagesAbout(long ownerId, UUID documentId, String topic) {

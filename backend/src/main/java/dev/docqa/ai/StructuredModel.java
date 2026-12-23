@@ -1,5 +1,6 @@
 package dev.docqa.ai;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -45,8 +46,22 @@ public class StructuredModel {
 				"Il modello ha dato una risposta non valida, riprova");
 	}
 
-	/** Schema di un oggetto con tutti i campi obbligatori. */
-	public static Map<String, Object> object(Map<String, Object> properties) {
+	public record Field(String name, Map<String, Object> schema) {
+	}
+
+	public static Field field(String name, Map<String, Object> schema) {
+		return new Field(name, schema);
+	}
+
+	/**
+	 * Schema di un oggetto con tutti i campi obbligatori. L'ordine conta: il modello scrive i campi in questa
+	 * sequenza, quindi ognuno può basarsi solo su quelli che lo precedono.
+	 */
+	public static Map<String, Object> object(Field... fields) {
+		Map<String, Object> properties = new LinkedHashMap<>();
+		for (Field field : fields) {
+			properties.put(field.name(), field.schema());
+		}
 		return Map.of("type", "object", "properties", properties, "required", List.copyOf(properties.keySet()));
 	}
 

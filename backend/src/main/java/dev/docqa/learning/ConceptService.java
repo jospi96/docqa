@@ -31,24 +31,30 @@ public class ConceptService {
 	private static final int MAX_ATTEMPTS = 2;
 	private static final int MAX_NAME_LENGTH = 60;
 	private static final int MAX_NODES = 60;
+	private static final int MIN_SEARCHABLE_LENGTH = 3;
 
 	private static final String PROMPT = """
 			Estrai i concetti chiave da un passaggio di studio, in italiano.
-			- concetti: da 2 a 6, solo quelli importanti. Il nome è breve (da 1 a 4 parole), la spiegazione è una frase
-			  basata sul passaggio.
-			- relazioni: collegano due concetti dell'elenco. "da" e "a" sono nomi identici a quelli dell'elenco,
-			  "relazione" è un verbo o una breve locuzione, per esempio "è un tipo di", "richiede", "causa".
+			- concetti: da 4 a 8, i termini che uno studente deve conoscere. "nome" è un nome al singolare, da 1 a 3
+			  parole, senza articolo; "spiegazione" è una frase basata sul passaggio.
+			- relazioni: da 3 a 8, uniscono due concetti dell'elenco. "da" e "a" sono nomi identici a quelli dell'elenco,
+			  "relazione" è un verbo o una breve locuzione. Letti di seguito formano una frase vera secondo il passaggio.
 			Usa solo informazioni presenti nel passaggio. Ignora intestazioni, numeri di pagina e note grafiche.
+
+			Esempio di forma, su un altro argomento:
+			{"concetti":[{"nome":"magma","spiegazione":"Roccia fusa che si trova sotto la superficie terrestre."},
+			{"nome":"lava","spiegazione":"Magma arrivato in superficie."},{"nome":"basalto","spiegazione":"Roccia formata dalla lava raffreddata."}],
+			"relazioni":[{"da":"lava","relazione":"deriva dal","a":"magma"},{"da":"lava","relazione":"raffreddandosi forma il","a":"basalto"}]}
 			""";
 
-	private static final Map<String, Object> SCHEMA = StructuredModel.object(Map.of(
-			"concetti", StructuredModel.array(StructuredModel.object(Map.of(
-					"nome", StructuredModel.text(),
-					"spiegazione", StructuredModel.text())), 6),
-			"relazioni", StructuredModel.array(StructuredModel.object(Map.of(
-					"da", StructuredModel.text(),
-					"relazione", StructuredModel.text(),
-					"a", StructuredModel.text())), 8)));
+	private static final Map<String, Object> SCHEMA = StructuredModel.object(
+			StructuredModel.field("concetti", StructuredModel.array(StructuredModel.object(
+					StructuredModel.field("nome", StructuredModel.text()),
+					StructuredModel.field("spiegazione", StructuredModel.text())), 8)),
+			StructuredModel.field("relazioni", StructuredModel.array(StructuredModel.object(
+					StructuredModel.field("da", StructuredModel.text()),
+					StructuredModel.field("relazione", StructuredModel.text()),
+					StructuredModel.field("a", StructuredModel.text())), 8)));
 
 	record ExtractedConcept(String nome, String spiegazione) {
 	}
@@ -159,8 +165,34 @@ public class ConceptService {
 						ids.get(from), ids.get(to), chunkOf.get(from), relation.relazione().trim());
 			}
 		}
+		linkMentions(ownerId, ids.keySet(), chunks);
 		for (ChunkRow chunk : chunks) {
 			jdbc.update("UPDATE chunk SET learned_at = now() WHERE id = ?", chunk.id());
+		}
+	}
+
+	/**
+	 * Il modello segnala un concetto solo dove gli sembra importante. Qui si cerca il nome nel testo: i concetti
+	 * nuovi in tutti i documenti dell'utente e quelli già noti nei blocchi appena studiati. Così si collegano i PDF.
+	 */
+	private void linkMentions(long ownerId, Set<String> newKeys, List<ChunkRow> newChunks) {
+		Map<String, Long> known = new HashMap<>();
+		jdbc.query("SELECT id, concept_key FROM concept WHERE owner_id = ?",
+				(rs, rowNum) -> known.put(rs.getString("concept_key"), rs.getLong("id")), ownerId);
+		Set<Long> newChunkIds = newChunks.stream().map(ChunkRow::id).collect(Collectors.toSet());
+		List<ChunkRow> all = jdbc.query("""
+				SELECT c.id, d.owner_id, c.content FROM chunk c JOIN document d ON d.id = c.document_id
+				WHERE d.owner_id = ?
+				""",
+				(rs, rowNum) -> new ChunkRow(rs.getLong("id"), rs.getLong("owner_id"), rs.getString("content")), ownerId);
+		for (ChunkRow chunk : all) {
+			String text = " " + ConceptKey.words(chunk.content()) + " ";
+			for (String key : newChunkIds.contains(chunk.id()) ? known.keySet() : newKeys) {
+				if (key.length() >= MIN_SEARCHABLE_LENGTH && text.contains(" " + key + " ")) {
+					jdbc.update("INSERT INTO concept_mention (concept_id, chunk_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+							known.get(key), chunk.id());
+				}
+			}
 		}
 	}
 

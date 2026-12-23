@@ -10,14 +10,18 @@ public final class ConceptKey {
 	}
 
 	public static String of(String name) {
-		if (name == null) {
+		return words(name).replaceFirst("^(il|lo|la|i|gli|le|l|un|uno|una) (?=.)", "");
+	}
+
+	/** Solo parole minuscole senza accenti, separate da uno spazio. */
+	static String words(String text) {
+		if (text == null) {
 			return "";
 		}
-		String plain = Normalizer.normalize(name, Normalizer.Form.NFD)
+		return Normalizer.normalize(text, Normalizer.Form.NFD)
 				.replaceAll("\\p{M}", "")
 				.toLowerCase(Locale.ITALIAN)
 				.replaceAll("[^\\p{L}\\p{N}]+", " ")
 				.trim();
-		return plain.replaceFirst("^(il|lo|la|i|gli|le|l|un|uno|una) (?=.)", "");
 	}
 }
