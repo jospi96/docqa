@@ -89,7 +89,8 @@ final class Facts {
 
 	/** Sposta la preposizione sul verbo e divide "glucosio e ossigeno" in due fatti. */
 	private static Stream<Fact> tidy(Fact fact) {
-		if (fact.soggetto() == null || fact.verbo() == null || fact.oggetto() == null) {
+		if (fact.soggetto() == null || fact.verbo() == null || fact.oggetto() == null
+				|| fact.oggetto().trim().split("\\s+").length > MAX_NAME_WORDS) {
 			return Stream.empty();
 		}
 		String verb = fact.verbo().trim();
