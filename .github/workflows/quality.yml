@@ -45,7 +45,7 @@ jobs:
           done
       - name: Avvio
         run: |
-          mvn -B -ntp -q -f backend/pom.xml -DskipTests package
+          mvn -B -ntp -q -f backend/pom.xml package
           java -jar backend/target/docqa-backend-0.0.1-SNAPSHOT.jar > app.log 2>&1 &
           for _ in $(seq 60); do curl -sf http://localhost:8080/api/auth/me > /dev/null && break; sleep 1; done
       - name: Prova

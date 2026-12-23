@@ -28,9 +28,15 @@ public class StructuredModel {
 	/** I modelli piccoli a volte producono un JSON troncato: in quel caso si riprova una volta. */
 	public <T> T generate(String system, String prompt, Map<String, Object> schema, double temperature,
 			Class<T> type) {
+		return generate(system, null, prompt, schema, temperature, type);
+	}
+
+	/** Con un esempio già svolto il modello capisce meglio la forma richiesta. */
+	public <T> T generate(String system, Example example, String prompt, Map<String, Object> schema,
+			double temperature, Class<T> type) {
 		for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 			try {
-				T value = json.readValue(ollama.chatJson(system, prompt, schema, temperature), type);
+				T value = json.readValue(ollama.chatJson(system, example, prompt, schema, temperature), type);
 				if (value != null) {
 					return value;
 				}
@@ -44,6 +50,9 @@ public class StructuredModel {
 	public static ResponseStatusException invalidOutput() {
 		return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
 				"Il modello ha dato una risposta non valida, riprova");
+	}
+
+	public record Example(String input, String output) {
 	}
 
 	public record Field(String name, Map<String, Object> schema) {

@@ -8,13 +8,18 @@ class ConceptKeyTest {
 
 	@Test
 	void maiuscoleAccentiEArticoliNonContano() {
-		assertThat(ConceptKey.of("  L'Autorità competente ")).isEqualTo("autorita competente");
-		assertThat(ConceptKey.of("Il ricorso")).isEqualTo(ConceptKey.of("ricorso"));
+		assertThat(ConceptKey.of("  L'Autorità competente ")).isEqualTo(ConceptKey.of("autorita competente"));
 	}
 
 	@Test
-	void unArticoloDaSoloOUnaParolaCheIniziaUgualeRestanoIntatti() {
+	void singolareEPluraleCoincidono() {
+		assertThat(ConceptKey.of("I cloroplasti")).isEqualTo(ConceptKey.of("cloroplasto"));
+		assertThat(ConceptKey.of("cellule vegetali")).isEqualTo(ConceptKey.of("cellula vegetale"));
+	}
+
+	@Test
+	void leParoleCorteRestanoDistinte() {
+		assertThat(ConceptKey.of("porto")).isNotEqualTo(ConceptKey.of("porta"));
 		assertThat(ConceptKey.of("La")).isEqualTo("la");
-		assertThat(ConceptKey.of("Lavoro")).isEqualTo("lavoro");
 	}
 }

@@ -1,5 +1,6 @@
 package dev.docqa.ai;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,22 +57,31 @@ public class OllamaClient {
 	}
 
 	public String chat(String system, String user) {
-		return send(system, user, null, 0.2);
+		return send(List.of(new ChatMessage("system", system), new ChatMessage("user", user)), null, 0.2);
 	}
 
 	/**
 	 * Come {@link #chat}, ma obbliga il modello a rispondere con un JSON conforme allo schema.
 	 *
+	 * @param example svolgimento di esempio, può essere null
 	 * @param temperature 0 per risposte stabili, valori più alti per risposte più varie
 	 */
-	public String chatJson(String system, String user, Map<String, Object> schema, double temperature) {
-		return send(system, user, schema, temperature);
+	public String chatJson(String system, StructuredModel.Example example, String user, Map<String, Object> schema,
+			double temperature) {
+		List<ChatMessage> messages = new ArrayList<>();
+		messages.add(new ChatMessage("system", system));
+		if (example != null) {
+			messages.add(new ChatMessage("user", example.input()));
+			messages.add(new ChatMessage("assistant", example.output()));
+		}
+		messages.add(new ChatMessage("user", user));
+		return send(messages, schema, temperature);
 	}
 
-	private String send(String system, String user, Map<String, Object> schema, double temperature) {
+	private String send(List<ChatMessage> messages, Map<String, Object> schema, double temperature) {
 		Map<String, Object> request = new LinkedHashMap<>();
 		request.put("model", chatModel);
-		request.put("messages", List.of(new ChatMessage("system", system), new ChatMessage("user", user)));
+		request.put("messages", messages);
 		request.put("stream", false);
 		if (schema != null) {
 			request.put("format", schema);

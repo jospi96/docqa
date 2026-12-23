@@ -460,23 +460,37 @@ const ROW_GAP = 18;
 
 const boxHeight = (name) => 8 + 18 * Math.ceil(name.length / 13);
 
-/** Albero da sinistra a destra: ogni livello è una colonna e ogni ramo occupa lo spazio che gli serve. */
-function treePositions(nodes, edges) {
-  const heights = new Map(nodes.map((n) => [n.id, boxHeight(n.name) + 20]));
+/** La mappa si legge come un albero: un concetto richiamato da più rami viene ripetuto in ognuno. */
+function toTree({ nodes, edges }) {
+  const names = new Map(nodes.map((n) => [n.id, n.name]));
   const root = nodes[0].id;
   const children = new Map([[root, []]]);
+  const links = [];
+  const left = new Set(edges);
   const queue = [root];
   while (queue.length) {
     const node = queue.shift();
-    for (const e of edges) {
-      const other = e.source === node ? e.target : e.target === node ? e.source : null;
-      if (other && !children.has(other)) {
-        children.set(other, []);
-        children.get(node).push(other);
+    for (const e of [...left].filter((x) => x.source === node || x.target === node)) {
+      left.delete(e);
+      const other = e.source === node ? e.target : e.source;
+      let id = other;
+      if (children.has(other)) {
+        id = other + '#' + links.length;
+        names.set(id, names.get(other));
+      } else {
         queue.push(other);
       }
+      children.set(id, []);
+      children.get(node).push(id);
+      links.push(e.source === node ? { source: node, target: id, label: e.label } : { source: id, target: node, label: e.label, back: true });
     }
   }
+  return { root, names, children, links };
+}
+
+/** Albero da sinistra a destra: ogni livello è una colonna e ogni ramo occupa lo spazio che gli serve. */
+function treePositions({ root, names, children }) {
+  const heights = new Map([...names].map(([id, name]) => [id, boxHeight(name) + 20]));
   const space = (node) => Math.max(heights.get(node) + ROW_GAP, children.get(node).reduce((sum, c) => sum + space(c), 0));
   const positions = {};
   const place = (node, depth, top) => {
@@ -496,15 +510,15 @@ function showMap({ id, title, content }) {
   $('map-title').textContent = title;
   $('map-view').hidden = false;
   map?.destroy();
-  const root = content.nodes[0].id;
-  const { positions, height } = treePositions(content.nodes, content.edges);
+  const tree = toTree(content);
+  const { positions, height } = treePositions(tree);
   $('map').style.height = Math.max(320, height + 60) + 'px';
   map = cytoscape({
     container: $('map'),
     data: { id },
     elements: [
-      ...content.nodes.map((n) => ({ data: { id: n.id, name: n.name, height: boxHeight(n.name) }, classes: n.id === root ? 'root' : '' })),
-      ...content.edges.map((e) => ({ data: { source: e.source, target: e.target, label: e.label } }))
+      ...[...tree.names].map(([id, name]) => ({ data: { id, name, height: boxHeight(name) }, classes: id === tree.root ? 'root' : '' })),
+      ...tree.links.map((e) => ({ data: e, classes: e.back ? 'back' : '' }))
     ],
     minZoom: 0.2,
     maxZoom: 3,
@@ -514,7 +528,9 @@ function showMap({ id, title, content }) {
       { selector: 'node', style: { shape: 'round-rectangle', width: 120, height: 'data(height)', padding: 10, 'background-color': COLORS.pale, 'border-width': 1, 'border-color': '#8fb9b1', label: 'data(name)', 'font-family': FONT, 'font-size': 14, color: COLORS.ink, 'text-valign': 'center', 'text-wrap': 'wrap', 'text-max-width': 115 } },
       { selector: 'node.root', style: { 'background-color': COLORS.petrol, 'border-color': COLORS.petrol, color: '#fff', 'font-weight': 'bold' } },
       // Ad angolo retto, con la scritta sull'ultimo tratto: ogni relazione resta sulla riga del suo concetto
-      { selector: 'edge', style: { width: 1.5, 'line-color': COLORS.line, 'target-arrow-color': COLORS.line, 'target-arrow-shape': 'triangle', 'curve-style': 'taxi', 'taxi-direction': 'rightward', 'taxi-turn': 28, 'target-label': 'data(label)', 'target-text-offset': 82, 'font-family': FONT, 'font-size': 12, color: COLORS.muted, 'text-background-color': '#fff', 'text-background-opacity': 1, 'text-background-padding': 2, 'text-wrap': 'wrap', 'text-max-width': 105 } }
+      { selector: 'edge', style: { width: 1.5, 'line-color': COLORS.line, 'target-arrow-color': COLORS.line, 'target-arrow-shape': 'triangle', 'curve-style': 'taxi', 'taxi-direction': 'horizontal', 'taxi-turn': 28, 'target-label': 'data(label)', 'target-text-offset': 82, 'font-family': FONT, 'font-size': 12, color: COLORS.muted, 'text-background-color': '#fff', 'text-background-opacity': 1, 'text-background-padding': 2, 'text-wrap': 'wrap', 'text-max-width': 105 } },
+      // Relazione che va dal concetto figlio al padre: la scritta resta sulla riga del figlio
+      { selector: 'edge.back', style: { 'target-label': '', 'source-label': 'data(label)', 'source-text-offset': 82, 'taxi-turn': -28 } }
     ],
     layout: { name: 'preset', positions: (node) => positions[node.id()], padding: 30 }
   });
@@ -527,7 +543,7 @@ function showMap({ id, title, content }) {
 
 $('map-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  busy($('map-form'), 'map-message', 'Sto disegnando la mappa: può volerci qualche minuto...', async () => {
+  busy($('map-form'), 'map-message', 'Sto disegnando la mappa...', async () => {
     showMap(await api('/api/maps', {
       method: 'POST', body: { documentId: $('map-document').value || null, topic: $('map-topic').value }
     }));

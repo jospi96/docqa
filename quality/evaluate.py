@@ -107,6 +107,7 @@ def concept_map(body, name):
     names = {n["id"]: n["name"] for n in result["content"]["nodes"]}
     for edge in result["content"]["edges"]:
         print(f"  {names[edge['source']]} --[{edge['label']}]--> {names[edge['target']]}")
+    print("  concetti:", ", ".join(names.values()))
     long = [n for n in names.values() if len(n.split()) > 4]
     print(f"Concetti: {len(names)}, troppo lunghi: {len(long)} ({time.time() - started:.0f}s)", flush=True)
 

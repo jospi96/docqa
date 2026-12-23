@@ -2,7 +2,6 @@ package dev.docqa.learning;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -27,43 +26,9 @@ public class ConceptService {
 
 	private static final Logger log = LoggerFactory.getLogger(ConceptService.class);
 
-	private static final int CHUNKS_PER_PASSAGE = 3;
 	private static final int MAX_ATTEMPTS = 2;
-	private static final int MAX_NAME_LENGTH = 60;
 	private static final int MAX_NODES = 60;
 	private static final int MIN_SEARCHABLE_LENGTH = 3;
-
-	private static final String PROMPT = """
-			Estrai i concetti chiave da un passaggio di studio, in italiano.
-			- concetti: da 4 a 8, i termini che uno studente deve conoscere. "nome" è un nome al singolare, da 1 a 3
-			  parole, senza articolo; "spiegazione" è una frase basata sul passaggio.
-			- relazioni: da 3 a 8, uniscono due concetti dell'elenco. "da" e "a" sono nomi identici a quelli dell'elenco,
-			  "relazione" è un verbo o una breve locuzione. Letti di seguito formano una frase vera secondo il passaggio.
-			Usa solo informazioni presenti nel passaggio. Ignora intestazioni, numeri di pagina e note grafiche.
-
-			Esempio di forma, su un altro argomento:
-			{"concetti":[{"nome":"magma","spiegazione":"Roccia fusa che si trova sotto la superficie terrestre."},
-			{"nome":"lava","spiegazione":"Magma arrivato in superficie."},{"nome":"basalto","spiegazione":"Roccia formata dalla lava raffreddata."}],
-			"relazioni":[{"da":"lava","relazione":"deriva dal","a":"magma"},{"da":"lava","relazione":"raffreddandosi forma il","a":"basalto"}]}
-			""";
-
-	private static final Map<String, Object> SCHEMA = StructuredModel.object(
-			StructuredModel.field("concetti", StructuredModel.array(StructuredModel.object(
-					StructuredModel.field("nome", StructuredModel.text()),
-					StructuredModel.field("spiegazione", StructuredModel.text())), 8)),
-			StructuredModel.field("relazioni", StructuredModel.array(StructuredModel.object(
-					StructuredModel.field("da", StructuredModel.text()),
-					StructuredModel.field("relazione", StructuredModel.text()),
-					StructuredModel.field("a", StructuredModel.text())), 8)));
-
-	record ExtractedConcept(String nome, String spiegazione) {
-	}
-
-	record ExtractedRelation(String da, String relazione, String a) {
-	}
-
-	record Extraction(List<ExtractedConcept> concetti, List<ExtractedRelation> relazioni) {
-	}
 
 	public record Node(long id, String name, int mentions, int documents) {
 	}
@@ -109,17 +74,17 @@ public class ConceptService {
 				    ORDER BY d2.pages, d2.created_at, d2.id
 				    LIMIT 1)
 				ORDER BY c.id
-				LIMIT ?
+				LIMIT 1
 				""",
-				(rs, rowNum) -> new ChunkRow(rs.getLong("id"), rs.getLong("owner_id"), rs.getString("content")),
-				CHUNKS_PER_PASSAGE);
+				(rs, rowNum) -> new ChunkRow(rs.getLong("id"), rs.getLong("owner_id"), rs.getString("content")));
 		if (chunks.isEmpty()) {
 			return false;
 		}
 		try {
-			String passage = chunks.stream().map(ChunkRow::content).collect(Collectors.joining("\n"));
-			Extraction extraction = model.generate(PROMPT, "Passaggio:\n" + passage, SCHEMA, 0, Extraction.class);
-			transaction.executeWithoutResult(status -> store(chunks, extraction));
+			String passage = chunks.get(0).content();
+			Facts.Extraction extraction = model.generate(Facts.PROMPT, Facts.EXAMPLE, "Passaggio:\n" + passage,
+					Facts.SCHEMA, 0, Facts.Extraction.class);
+			transaction.executeWithoutResult(status -> store(chunks, Facts.supported(extraction, passage)));
 		} catch (RestClientException e) {
 			throw e;
 		} catch (RuntimeException e) {
@@ -136,39 +101,31 @@ public class ConceptService {
 		return true;
 	}
 
-	private void store(List<ChunkRow> chunks, Extraction extraction) {
-		long ownerId = chunks.get(0).ownerId();
+	private void store(List<ChunkRow> chunks, List<Facts.Fact> facts) {
+		ChunkRow chunk = chunks.get(0);
 		Map<String, Long> ids = new HashMap<>();
-		Map<String, Long> chunkOf = new HashMap<>();
-		for (ExtractedConcept concept : orEmpty(extraction.concetti())) {
-			String key = ConceptKey.of(concept.nome());
-			if (key.length() < 2 || concept.nome().length() > MAX_NAME_LENGTH || ids.containsKey(key)) {
-				continue;
-			}
+		for (Facts.Fact fact : facts) {
+			long source = saveConcept(chunk, fact.soggetto(), ids);
+			long target = saveConcept(chunk, fact.oggetto(), ids);
+			jdbc.update("INSERT INTO concept_relation (source_id, target_id, chunk_id, label) VALUES (?, ?, ?, ?)",
+					source, target, chunk.id(), fact.verbo());
+		}
+		linkMentions(chunk.ownerId(), ids.keySet(), chunks);
+		jdbc.update("UPDATE chunk SET learned_at = now() WHERE id = ?", chunk.id());
+	}
+
+	private long saveConcept(ChunkRow chunk, String name, Map<String, Long> ids) {
+		return ids.computeIfAbsent(ConceptKey.of(name), key -> {
 			Long id = jdbc.queryForObject("""
 					INSERT INTO concept (owner_id, concept_key, name, description) VALUES (?, ?, ?, ?)
-					ON CONFLICT (owner_id, concept_key) DO UPDATE SET name = concept.name
+					ON CONFLICT (owner_id, concept_key) DO UPDATE SET name = concept.name,
+					    description = CASE WHEN concept.description = '' THEN excluded.description ELSE concept.description END
 					RETURNING id
-					""", Long.class, ownerId, key, concept.nome().trim(),
-					concept.spiegazione() == null ? "" : concept.spiegazione().trim());
-			long chunkId = chunkContaining(chunks, concept.nome());
+					""", Long.class, chunk.ownerId(), key, name, Facts.explain(name, chunk.content()));
 			jdbc.update("INSERT INTO concept_mention (concept_id, chunk_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-					id, chunkId);
-			ids.put(key, id);
-			chunkOf.put(key, chunkId);
-		}
-		for (ExtractedRelation relation : orEmpty(extraction.relazioni())) {
-			String from = ConceptKey.of(relation.da());
-			String to = ConceptKey.of(relation.a());
-			if (ids.containsKey(from) && ids.containsKey(to) && !from.equals(to) && relation.relazione() != null) {
-				jdbc.update("INSERT INTO concept_relation (source_id, target_id, chunk_id, label) VALUES (?, ?, ?, ?)",
-						ids.get(from), ids.get(to), chunkOf.get(from), relation.relazione().trim());
-			}
-		}
-		linkMentions(ownerId, ids.keySet(), chunks);
-		for (ChunkRow chunk : chunks) {
-			jdbc.update("UPDATE chunk SET learned_at = now() WHERE id = ?", chunk.id());
-		}
+					id, chunk.id());
+			return id;
+		});
 	}
 
 	/**
@@ -186,7 +143,7 @@ public class ConceptService {
 				""",
 				(rs, rowNum) -> new ChunkRow(rs.getLong("id"), rs.getLong("owner_id"), rs.getString("content")), ownerId);
 		for (ChunkRow chunk : all) {
-			String text = " " + ConceptKey.words(chunk.content()) + " ";
+			String text = " " + ConceptKey.ofText(chunk.content()) + " ";
 			for (String key : newChunkIds.contains(chunk.id()) ? known.keySet() : newKeys) {
 				if (key.length() >= MIN_SEARCHABLE_LENGTH && text.contains(" " + key + " ")) {
 					jdbc.update("INSERT INTO concept_mention (concept_id, chunk_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
@@ -204,8 +161,22 @@ public class ConceptService {
 				.findFirst().orElse(chunks.get(0)).id();
 	}
 
-	/** @param documentId null per l'intera rete dell'utente */
+	/**
+	 * I concetti più importanti, in numero adatto a uno schema leggibile.
+	 *
+	 * @param documentId null per l'intera rete dell'utente
+	 */
 	public Graph graph(long ownerId, UUID documentId) {
+		Graph full = fullGraph(ownerId, documentId);
+		List<Node> shown = full.nodes().stream().limit(MAX_NODES).toList();
+		Set<Long> ids = shown.stream().map(Node::id).collect(Collectors.toSet());
+		List<Edge> edges = full.edges().stream()
+				.filter(e -> ids.contains(e.source()) && ids.contains(e.target())).toList();
+		return new Graph(shown, edges, full.totalConcepts());
+	}
+
+	/** Tutti i concetti, dal più importante, con i loro collegamenti. */
+	public Graph fullGraph(long ownerId, UUID documentId) {
 		List<Node> nodes = jdbc.query("""
 				SELECT k.id, k.name, count(*) AS mentions, count(DISTINCT c.document_id) AS documents
 				FROM concept k JOIN concept_mention m ON m.concept_id = k.id JOIN chunk c ON c.id = m.chunk_id
@@ -216,20 +187,17 @@ public class ConceptService {
 				(rs, rowNum) -> new Node(rs.getLong("id"), rs.getString("name"), rs.getInt("mentions"),
 						rs.getInt("documents")),
 				ownerId, documentId, documentId);
-		List<Node> shown = nodes.stream().limit(MAX_NODES).toList();
-		Set<Long> shownIds = shown.stream().map(Node::id).collect(Collectors.toSet());
 
 		List<Edge> edges = jdbc.query("""
 				SELECT r.source_id, r.target_id, min(r.label) AS label
 				FROM concept_relation r JOIN concept k ON k.id = r.source_id JOIN chunk c ON c.id = r.chunk_id
 				WHERE k.owner_id = ? AND (?::uuid IS NULL OR c.document_id = ?::uuid)
 				GROUP BY r.source_id, r.target_id
+				ORDER BY count(*) DESC, min(r.id)
 				""",
 				(rs, rowNum) -> new Edge(rs.getLong("source_id"), rs.getLong("target_id"), rs.getString("label")),
-				ownerId, documentId, documentId).stream()
-				.filter(e -> shownIds.contains(e.source()) && shownIds.contains(e.target()))
-				.toList();
-		return new Graph(shown, edges, nodes.size());
+				ownerId, documentId, documentId);
+		return new Graph(nodes, edges, nodes.size());
 	}
 
 	public ConceptDetail detail(long ownerId, long conceptId) {
@@ -247,9 +215,5 @@ public class ConceptService {
 				(rs, rowNum) -> new ConceptDetail(rs.getString("name"), rs.getString("description"), mentions),
 				conceptId, ownerId).stream().findFirst()
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Concetto non trovato"));
-	}
-
-	private static <T> List<T> orEmpty(List<T> list) {
-		return list == null ? List.of() : list;
 	}
 }

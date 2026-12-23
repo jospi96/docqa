@@ -39,6 +39,7 @@ public class QuizService {
 			- PARZIALE: è giusta ma manca qualcosa di importante;
 			- SBAGLIATA: è errata o non risponde alla domanda.
 			Nel commento, in una o due frasi rivolte allo studente, spiega che cosa va bene e che cosa manca.
+			Se il verdetto è CORRETTA conferma soltanto, senza chiedere altro.
 			""";
 
 	private static final Map<String, Object> QUESTION_SCHEMA = StructuredModel.object(
