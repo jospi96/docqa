@@ -153,14 +153,6 @@ public class ConceptService {
 		}
 	}
 
-	/** Il blocco in cui il nome compare davvero, per rimandare alla pagina giusta. */
-	private static long chunkContaining(List<ChunkRow> chunks, String name) {
-		String wanted = name.trim().toLowerCase(Locale.ITALIAN);
-		return chunks.stream()
-				.filter(c -> c.content().toLowerCase(Locale.ITALIAN).contains(wanted))
-				.findFirst().orElse(chunks.get(0)).id();
-	}
-
 	/**
 	 * I concetti più importanti, in numero adatto a uno schema leggibile.
 	 *
