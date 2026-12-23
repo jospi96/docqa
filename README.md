@@ -34,10 +34,12 @@ Nessun documento lascia il computer: i modelli linguistici sono eseguiti da [Oll
 flowchart LR
   PDF -->|PDFBox| Blocchi[Blocchi di testo]
   Blocchi -->|bge-m3| Vettori[(PostgreSQL + pgvector)]
-  Blocchi -->|qwen2.5:3b| Concetti[(Concetti e relazioni)]
+  Blocchi -->|qwen2.5:3b| Fatti[Fatti: soggetto, verbo, oggetto]
+  Fatti -->|verificati sul testo| Concetti[(Concetti e relazioni)]
   Domanda -->|bge-m3| Ricerca[Ricerca per somiglianza]
   Vettori --> Ricerca -->|passaggi| Modello[qwen2.5:3b] --> Risposta[Risposta con le fonti]
   Concetti --> Schema[Schema neurale]
+  Concetti --> Mappe[Mappe concettuali]
 ```
 
 1. Il testo del PDF viene diviso in blocchi da 800 caratteri, con 100 di sovrapposizione, conservando la pagina.
@@ -47,6 +49,9 @@ flowchart LR
 
 ### Scelte tecniche
 
+- **Fatti verificati invece di mappe generate**: chiedere una mappa intera a un modello da 3 miliardi di parametri dava
+  risultati confusi. Ora il modello estrae un fatto alla volta ("ATP, diventa, ADP"), si tengono solo i concetti
+  presenti nel passaggio e le mappe le compone il programma: sono immediate e non inventano concetti.
 - **Ricerca esatta invece di un indice HNSW**: l'indice è approssimato e applica i filtri dopo la ricerca, quindi con
   molti documenti può restituire pochi risultati. Con qualche migliaio di blocchi la ricerca esatta è già veloce.
 - **Risposte in JSON con schema**: domande, valutazioni e concetti sono vincolati a uno schema; se il modello produce
@@ -79,8 +84,7 @@ I parametri (modelli, dimensione dei blocchi, registrazioni aperte) sono in
 
 ## Usarlo da fuori casa
 
-Il branch `deploy` aggiunge un pannello per Windows che accende e spegne tutto e rende il server raggiungibile da
-internet, con un solo account: vedi [online/README.md](online/README.md).
+Un pannello per Windows accende e spegne tutto e rende il server raggiungibile da internet, con un solo account: vedi [online/README.md](online/README.md).
 
 ## Test
 
@@ -90,6 +94,10 @@ scripts/smoke-test.sh           # con l'applicazione avviata e Ollama spento
 ```
 
 La CI esegue entrambi a ogni push, con un database PostgreSQL vero.
+
+`quality/evaluate.py` misura invece la qualità con i modelli veri, su due PDF di prova: domande con risposta nota,
+domande a cui i documenti non rispondono, giudizi su risposte giuste e assurde, concetti e mappe. Si avvia dalla
+scheda Actions, con *Qualità con i modelli veri*.
 
 ## Limiti attuali
 
@@ -101,5 +109,4 @@ La CI esegue entrambi a ogni push, con un database PostgreSQL vero.
 ## Prossimi passi
 
 - [ ] Ripetizione a voce con trascrizione locale e commento del tutor
-- [ ] Insieme di domande di riferimento per misurare la qualità delle risposte
 - [ ] Riassunto per capitoli
