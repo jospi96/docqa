@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>docqa, studia dai tuoi PDF</title>
+  <meta name="description" content="Assistente per studiare dai propri PDF che gira in locale: risposte con le fonti, interrogazioni e mappe concettuali.">
+  <!-- Pagina di ingresso pubblicata con GitHub Pages: l'applicazione gira sul computer del proprietario -->
+  <link rel="icon" href="backend/src/main/resources/static/icon.svg" type="image/svg+xml">
+  <style>
+    @font-face { font-family: 'Literata'; src: url('backend/src/main/resources/static/fonts/literata-latin-wght-normal.woff2') format('woff2'); font-weight: 200 900; font-display: swap; }
+    @font-face { font-family: 'Atkinson Hyperlegible Next'; src: url('backend/src/main/resources/static/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f7f6; color: #16302f; font: 1.05rem/1.6 'Atkinson Hyperlegible Next', system-ui, sans-serif; }
+    h1, h2, p { margin: 0; }
+    h1, h2, .brand { font-family: 'Literata', Georgia, serif; }
+    header { background: #12363a; color: #fff; }
+    .inner { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+    header .inner { padding-top: 2rem; padding-bottom: 3.5rem; }
+    .brand { font-weight: 700; font-size: 1.5rem; }
+    h1 { font-weight: 600; font-size: clamp(2.1rem, 5vw, 3.4rem); line-height: 1.12; letter-spacing: -0.01em; max-width: 20ch; margin-top: 3.5rem; text-wrap: balance; }
+    .lead { color: #c3d8d4; font-size: 1.15rem; max-width: 52ch; margin-top: 1.1rem; }
+    .entry { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.4rem; margin-top: 2rem; }
+    .button { background: #ffe14d; color: #12363a; font-weight: 700; text-decoration: none; border-radius: 6px; padding: 0.7rem 1.8rem; }
+    .button:hover { background: #fff; }
+    .off .button { background: none; color: #fff; box-shadow: inset 0 0 0 1px #7fa8a2; }
+    #status { color: #d5e5e2; }
+    :focus-visible { outline: 3px solid #0b6b60; outline-offset: 3px; }
+    header :focus-visible { outline-color: #fff; }
+    section { padding: 3rem 0 0; }
+    h2 { font-weight: 600; font-size: 1.6rem; line-height: 1.25; }
+    section p { color: #506664; max-width: 62ch; margin-top: 0.4rem; }
+    img { display: block; width: 100%; height: auto; border: 1px solid #d3dedb; border-radius: 8px; margin-top: 1.2rem; }
+    footer { padding: 3rem 0; }
+    footer a { color: #0b6b60; text-underline-offset: 0.2em; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="inner">
+      <p class="brand">docqa</p>
+      <h1>Studia dai tuoi PDF, una domanda alla volta.</h1>
+      <p class="lead">Risponde citando la pagina, ti interroga e collega i concetti di documenti diversi. I modelli girano su un computer di casa: nessun PDF finisce nel cloud.</p>
+      <div class="entry" id="entry">
+        <a class="button" href="https://desktop-acsf87n.tail4d6945.ts.net/">Entra</a>
+        <span id="status" role="status">Controllo se il server è acceso...</span>
+      </div>
+    </div>
+  </header>
+  <main class="inner">
+    <section>
+      <h2>Risposte con le fonti accanto</h2>
+      <p>Ogni risposta usa solo i passaggi trovati nei documenti e rimanda alla pagina.</p>
+      <img src="docs/screenshots/chiedi.png" width="1280" height="860" alt="Una domanda sul mitocondrio, con la risposta e i passaggi usati">
+    </section>
+    <section>
+      <h2>I concetti di più PDF in un solo schema</h2>
+      <p>In giallo quelli che compaiono in più documenti e li collegano.</p>
+      <img src="docs/screenshots/schema.png" width="1280" height="1010" alt="Rete di concetti di biologia, chimica e fisica" loading="lazy">
+    </section>
+    <section>
+      <h2>Mappe concettuali su richiesta</h2>
+      <p>Da un documento, da un argomento o da un concetto dello schema.</p>
+      <img src="docs/screenshots/mappa.png" width="1280" height="1000" alt="Mappa concettuale sulla fotosintesi" loading="lazy">
+    </section>
+    <footer>
+      <p>Le schermate mostrano dati di esempio. <a href="https://github.com/jospi96/docqa">Codice e scelte tecniche su GitHub</a></p>
+    </footer>
+  </main>
+  <script>
+    // L'icona si carica solo se l'applicazione risponde: basta a sapere se è accesa, senza permessi tra domini.
+    const entry = document.getElementById('entry');
+    const status = document.getElementById('status');
+    const server = entry.querySelector('a').href;
+
+    function check() {
+      const icon = new Image();
+      const show = (on) => {
+        clearTimeout(timer);
+        icon.onload = icon.onerror = null;
+        entry.classList.toggle('off', !on);
+        status.textContent = on ? 'Il server è acceso. Per entrare servono le credenziali.' : 'Il server ora è spento: riprova più tardi.';
+        setTimeout(check, 30000);
+      };
+      const timer = setTimeout(() => show(false), 10000);
+      icon.onload = () => show(true);
+      icon.onerror = () => show(false);
+      icon.src = server + 'icon.svg?' + Date.now();
+    }
+    check();
+  </script>
+</body>
+</html>
