@@ -1,0 +1,30 @@
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 12h
+
+spring:
+  application:
+    name: docqa
+  datasource:
+    url: jdbc:postgresql://localhost:5432/docqa
+    username: docqa
+    password: docqa_dev
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+docqa:
+  storage-dir: storage
+  # Da mettere a false prima di rendere il server raggiungibile da internet
+  registration-open: true
+  chunk-size: 800
+  chunk-overlap: 100
+  ollama:
+    base-url: http://localhost:11434
+    embedding-model: bge-m3
+    chat-model: qwen2.5:3b

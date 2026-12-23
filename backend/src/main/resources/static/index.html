@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>docqa</title>
+  <meta name="theme-color" content="#12363a">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="login" hidden>
+    <div class="intro">
+      <p class="brand">docqa</p>
+      <div class="intro-text">
+        <h1>Studia dai tuoi PDF, una domanda alla volta.</h1>
+        <p>Carica dispense e libri: puoi interrogarli, farti interrogare e vedere come si collegano i concetti.</p>
+      </div>
+      <svg class="intro-figure" viewBox="0 0 520 250" aria-hidden="true">
+        <g class="lines">
+          <rect x="0" y="20" width="210" height="9" rx="2"/><rect x="0" y="50" width="62" height="9" rx="2"/><rect x="152" y="50" width="70" height="9" rx="2"/>
+          <rect x="0" y="80" width="190" height="9" rx="2"/><rect x="0" y="110" width="110" height="9" rx="2"/><rect x="204" y="110" width="22" height="9" rx="2"/>
+          <rect x="0" y="140" width="222" height="9" rx="2"/><rect x="0" y="170" width="34" height="9" rx="2"/><rect x="134" y="170" width="84" height="9" rx="2"/><rect x="0" y="200" width="160" height="9" rx="2"/>
+        </g>
+        <g class="marks"><rect x="68" y="43" width="78" height="22"/><rect x="116" y="103" width="82" height="22"/><rect x="40" y="163" width="88" height="22"/></g>
+        <g class="links"><path d="M146 54 C250 54 270 44 352 44"/><path d="M198 114 C280 114 330 122 436 122"/><path d="M128 174 C230 174 260 206 346 206"/><path d="M352 44 L436 122 L346 206 Z"/></g>
+        <g class="nodes"><circle cx="352" cy="44" r="17"/><circle cx="436" cy="122" r="23"/><circle cx="346" cy="206" r="14"/></g>
+      </svg>
+    </div>
+    <section class="access">
+      <h2 id="login-title">Accedi</h2>
+      <form id="login-form">
+        <label for="username">Nome utente</label>
+        <input id="username" autocomplete="username" required minlength="3" maxlength="60">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required minlength="8">
+        <p id="password-hint" class="small" hidden>Almeno 8 caratteri.</p>
+        <button type="submit" id="login-submit">Accedi</button>
+      </form>
+      <button type="button" id="login-switch" class="link" hidden></button>
+      <div id="login-message" class="message" role="status"></div>
+    </section>
+  </main>
+
+  <div id="app" hidden>
+    <header>
+      <p class="brand">docqa</p>
+      <nav aria-label="Sezioni">
+        <button type="button" data-view="library"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5 3h8l4 4v12H5zM13 3v4h4"/></svg>I miei PDF</button>
+        <button type="button" data-view="ask"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 4h16v11H10l-4 4v-4H3z"/></svg>Chiedi</button>
+        <button type="button" data-view="quiz"><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M8.7 8.8a2.4 2.4 0 1 1 3.4 2.2c-.8.4-1.1.8-1.1 1.7M11 15.4v.1"/></svg>Interrogami</button>
+        <button type="button" data-view="graph"><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="5" cy="6" r="2.4"/><circle cx="17" cy="8" r="2.4"/><circle cx="9" cy="17" r="2.4"/><path d="M7.4 6.5l7.2 1.1M6 8.2l2.2 6.6M15.4 9.8l-4.8 5.4"/></svg>Schema neurale</button>
+        <button type="button" data-view="maps"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M2 9h6v5H2zM14 3h6v5h-6zM14 14h6v5h-6zM8 11.5h3M14 5.5h-3v11h3"/></svg>Mappe</button>
+      </nav>
+      <div class="user"><span id="user-name"></span><button type="button" id="logout" class="link">Esci</button></div>
+    </header>
+
+    <main>
+      <section id="view-library" class="view" hidden>
+        <h1>I miei PDF</h1>
+        <p class="lead">Quello che carichi resta qui. Lo studio va avanti da solo, anche mentre usi le altre sezioni.</p>
+        <form id="upload-form" class="card">
+          <label for="file">Aggiungi un PDF</label>
+          <input type="file" id="file" accept="application/pdf" required>
+          <button type="submit">Carica</button>
+          <div id="upload-message" class="message" role="status"></div>
+        </form>
+        <p id="model-warning" class="warning" hidden>Ollama non risponde: lo studio dei PDF è in pausa e riprende da solo appena lo riavvii.</p>
+        <p id="library-empty" class="small" hidden>Non hai ancora caricato PDF.</p>
+        <ul id="library" class="list"></ul>
+      </section>
+
+      <section id="view-ask" class="view" hidden>
+        <h1>Chiedi ai documenti</h1>
+        <p class="lead">Le risposte usano solo i tuoi PDF e indicano sempre i passaggi di partenza.</p>
+        <div class="split">
+        <form id="ask-form" class="card">
+          <label for="ask-document">Dove cercare</label>
+          <select id="ask-document" class="documents"></select>
+          <label for="question">La tua domanda</label>
+          <textarea id="question" rows="3" required></textarea>
+          <button type="submit">Chiedi</button>
+          <div id="ask-message" class="message" role="status"></div>
+        </form>
+        <div id="ask-sources" hidden>
+          <h2>Passaggi usati</h2>
+          <ul id="sources" class="list"></ul>
+        </div>
+        </div>
+      </section>
+
+      <section id="view-quiz" class="view" hidden>
+        <h1>Interrogami</h1>
+        <p class="lead">Le domande nascono dai tuoi PDF, a partire dai passaggi che hai ripassato meno.</p>
+        <div class="card" id="quiz-card">
+          <label for="quiz-document">Su che cosa</label>
+          <select id="quiz-document" class="documents"></select>
+          <button type="button" id="quiz-next">Fammi una domanda</button>
+          <div id="quiz-message" class="message" role="status"></div>
+          <p id="quiz-question" class="question" hidden></p>
+          <form id="quiz-form" hidden>
+            <label for="quiz-answer">La tua risposta</label>
+            <textarea id="quiz-answer" rows="4" required></textarea>
+            <button type="submit">Rispondi</button>
+            <button type="button" id="quiz-skip" class="secondary">Non lo so</button>
+          </form>
+          <div id="quiz-result" hidden>
+            <p id="quiz-given" class="small"></p>
+            <p><strong id="quiz-verdict"></strong></p>
+            <p id="quiz-comment"></p>
+            <p><strong>Risposta attesa:</strong> <span id="quiz-expected"></span></p>
+            <p><a id="quiz-source" target="_blank" rel="noopener"></a></p>
+          </div>
+          <p id="quiz-score" class="small" hidden></p>
+        </div>
+      </section>
+
+      <section id="view-graph" class="view" hidden>
+        <h1>Schema neurale</h1>
+        <p class="lead">I concetti trovati nei tuoi PDF e i loro legami. Tocca un concetto per leggerlo e ritrovare le pagine.</p>
+        <div class="toolbar">
+          <div>
+            <label for="graph-document">Concetti di</label>
+            <select id="graph-document" class="documents"></select>
+          </div>
+          <button type="button" id="graph-refresh" class="secondary">Aggiorna</button>
+        </div>
+        <p id="graph-message" class="small" role="status"></p>
+        <div class="canvas-row">
+          <div id="graph" class="canvas" role="img" aria-label="Rete dei concetti"></div>
+          <aside id="concept" class="card" hidden>
+            <h2 id="concept-name"></h2>
+            <p id="concept-description"></p>
+            <h3>Dove se ne parla</h3>
+            <ul id="concept-mentions"></ul>
+            <button type="button" id="concept-map">Crea una mappa</button>
+          </aside>
+        </div>
+        <p id="graph-legend" class="small" hidden><span class="dot one"></span> in un solo PDF <span class="dot many"></span> collega più PDF</p>
+      </section>
+
+      <section id="view-maps" class="view" hidden>
+        <h1>Mappe concettuali</h1>
+        <p class="lead">Parti da un PDF, da un argomento o da entrambi.</p>
+        <form id="map-form" class="card">
+          <div class="fields"><div>
+          <label for="map-document">Da quale documento</label>
+          <select id="map-document" class="documents"></select>
+          </div><div>
+          <label for="map-topic">Argomento <span class="small">(facoltativo se scegli un documento)</span></label>
+          <input id="map-topic" maxlength="200">
+          </div></div>
+          <button type="submit">Crea mappa</button>
+          <div id="map-message" class="message" role="status"></div>
+        </form>
+        <div id="map-view" hidden>
+          <div class="toolbar">
+            <h2 id="map-title"></h2>
+            <button type="button" id="map-download" class="secondary">Scarica immagine</button>
+          </div>
+          <div id="map" class="canvas" role="img" aria-label="Mappa concettuale"></div>
+        </div>
+        <div id="maps-saved" hidden>
+          <h2>Mappe salvate</h2>
+          <ul id="maps" class="list"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="vendor/cytoscape.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
