@@ -2,10 +2,19 @@ package dev.docqa.quiz;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class QuizServiceTest {
+
+	@Test
+	void riconosceLaSoluzioneScrittaConAltreParoleIntorno() {
+		assertThat(QuizService.containsSolution("Secondo me è l'ATP", "ATP")).isTrue();
+		assertThat(QuizService.containsSolution("nei cloroplasti", "Nel cloroplasto")).isFalse();
+		assertThat(QuizService.containsSolution("non è l'ATP", "ATP")).isFalse();
+		assertThat(QuizService.containsSolution("glicolisi", "glicolisi e ciclo di Krebs")).isFalse();
+	}
 
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', textBlock = """

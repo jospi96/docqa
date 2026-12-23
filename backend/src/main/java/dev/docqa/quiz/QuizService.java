@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import dev.docqa.ai.StructuredModel;
+import dev.docqa.learning.ConceptKey;
 
 /**
  * Modalità "Interrogami": ricava una domanda da un passaggio del documento e valuta la risposta dell'utente.
@@ -39,7 +40,6 @@ public class QuizService {
 			- PARZIALE: è giusta ma manca qualcosa di importante;
 			- SBAGLIATA: è errata o non risponde alla domanda.
 			Nel commento, in una o due frasi rivolte allo studente, spiega che cosa va bene e che cosa manca.
-			Se il verdetto è CORRETTA conferma soltanto, senza chiedere altro.
 			""";
 
 	private static final Map<String, Object> QUESTION_SCHEMA = StructuredModel.object(
@@ -126,6 +126,11 @@ public class QuizService {
 					stored.expectedAnswer(), stored.documentId(), stored.filename(), stored.page());
 		}
 
+		if (containsSolution(answer, stored.expectedAnswer())) {
+			return new Evaluation(Verdict.CORRETTA, "Esatto, c'è tutto.", stored.expectedAnswer(), stored.documentId(),
+					stored.filename(), stored.page());
+		}
+
 		String prompt = "Passaggio:\n" + stored.content()
 				+ "\n\nDomanda: " + stored.question()
 				+ "\n\nRisposta attesa: " + stored.expectedAnswer()
@@ -160,6 +165,14 @@ public class QuizService {
 				.replaceAll("(?iU),?\\s*\\b(secondo|in base a|nel|dal)l?\\s*(il|al)?\\s*(testo|passaggio)(\\s+(fornito|dato))?\\b,?", "")
 				.replaceAll("\\s+", " ").replace(" ?", "?").trim();
 		return clean.isEmpty() ? question.trim() : clean.substring(0, 1).toUpperCase(Locale.ITALIAN) + clean.substring(1);
+	}
+
+	/** Se nella risposta ci sono tutte le parole della soluzione non serve il giudizio del modello. */
+	static boolean containsSolution(String answer, String solution) {
+		List<String> given = List.of(ConceptKey.of(answer).split(" "));
+		List<String> wanted = List.of(ConceptKey.of(solution).split(" "));
+		// Una negazione può rovesciare il senso: in quel caso decide il modello
+		return given.containsAll(wanted) && given.contains("non") == wanted.contains("non");
 	}
 
 	private static boolean isBlank(String text) {

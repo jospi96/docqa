@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import dev.docqa.ai.StructuredModel;
 import dev.docqa.ai.StructuredModel.Example;
@@ -18,16 +21,26 @@ final class Facts {
 	private static final int MAX_NAME_WORDS = 4;
 	private static final int MAX_VERB_LENGTH = 35;
 
-	/** Parole che da sole non sono un concetto. */
-	private static final Set<String> NOT_CONCEPTS = Set.of("esso", "essa", "essi", "questo", "questa", "quello",
-			"quella", "ciò", "cio", "parte", "una parte", "resto", "il resto", "modo", "modi", "tre modi", "due fasi",
-			"esempio", "cosa", "testo", "passaggio");
+	/** Evita di spezzare "luce rossa e blu", dove la seconda parola è solo un aggettivo. */
+	private static final int MIN_SPLIT_LENGTH = 4;
+
+	/** Un concetto non inizia così: sono pronomi, quantità o parole generiche. */
+	private static final Set<String> NOT_FIRST_WORDS = Set.of("esso", "essa", "essi", "esse", "questo", "questa",
+			"quello", "quella", "cio", "che", "parte", "resto", "modo", "modi", "forma", "forme", "esempio", "cosa",
+			"testo", "passaggio", "secondo", "piu", "meno", "molto", "molta", "molti", "molte", "alcuni", "alcune",
+			"ogni", "tutto", "tutti", "tutte", "solo", "non", "due", "tre", "quattro", "cinque", "altro", "altri");
+
+	/** Preposizioni con cui il modello a volte inizia l'oggetto: il loro posto è alla fine del verbo. */
+	private static final Pattern LEADING_PREPOSITION = Pattern.compile("(?iU)^(in|nel|nello|nella|nei|negli|nelle|nell['’]"
+			+ "|per|con|senza|come|attraverso|da|dal|dallo|dalla|dai|dagli|dalle|dall['’]|di|del|dello|della|dei|degli|delle"
+			+ "|dell['’]|a|al|allo|alla|ai|agli|alle|all['’]|su|sul|sullo|sulla|sui|sugli|sulle|sull['’]|tra|fra)\\s*(?=\\S)"
+			+ "(?<=\\s|['’])");
 
 	static final String PROMPT = """
 			Estrai da un passaggio di studio i fatti più importanti, in italiano, ognuno come soggetto, verbo e oggetto.
 			- soggetto e oggetto: un termine di studio, da 1 a 3 parole, scritto come nel passaggio e senza articolo.
 			  Mai una frase, mai un verbo, mai un pronome.
-			- verbo: da 1 a 4 parole, con la preposizione se serve: "avviene in", "è un tipo di", "produce".
+			- verbo: da 1 a 4 parole, al presente, con la preposizione se serve: "avviene in", "è un tipo di", "produce".
 			- un solo oggetto per fatto: se sono due, scrivi due fatti.
 			Letti di seguito devono formare una frase vera secondo il passaggio. Non aggiungere nulla che non ci sia.
 			""";
@@ -64,9 +77,9 @@ final class Facts {
 			return supported;
 		}
 		String text = " " + ConceptKey.ofText(passage) + " ";
-		for (Fact fact : extraction.fatti()) {
+		for (Fact fact : extraction.fatti().stream().flatMap(Facts::tidy).toList()) {
 			if (isConcept(fact.soggetto(), text) && isConcept(fact.oggetto(), text)
-					&& fact.verbo() != null && !fact.verbo().isBlank() && fact.verbo().length() <= MAX_VERB_LENGTH
+					&& !fact.verbo().isBlank() && fact.verbo().length() <= MAX_VERB_LENGTH
 					&& !ConceptKey.of(fact.soggetto()).equals(ConceptKey.of(fact.oggetto()))) {
 				supported.add(new Fact(clean(fact.soggetto()), fact.verbo().trim(), clean(fact.oggetto())));
 			}
@@ -74,10 +87,29 @@ final class Facts {
 		return supported;
 	}
 
+	/** Sposta la preposizione sul verbo e divide "glucosio e ossigeno" in due fatti. */
+	private static Stream<Fact> tidy(Fact fact) {
+		if (fact.soggetto() == null || fact.verbo() == null || fact.oggetto() == null) {
+			return Stream.empty();
+		}
+		String verb = fact.verbo().trim();
+		String object = fact.oggetto().trim();
+		Matcher preposition = LEADING_PREPOSITION.matcher(object);
+		if (preposition.find()) {
+			verb = verb + " " + preposition.group(1);
+			object = object.substring(preposition.end());
+		}
+		String finalVerb = verb;
+		String[] parts = object.split("\\s+e\\s+");
+		boolean separable = parts.length == 2 && parts[0].length() >= MIN_SPLIT_LENGTH && parts[1].length() >= MIN_SPLIT_LENGTH;
+		return (separable ? Stream.of(parts) : Stream.of(object))
+				.map(part -> new Fact(fact.soggetto(), finalVerb, part));
+	}
+
 	private static boolean isConcept(String name, String text) {
 		String key = ConceptKey.of(name);
 		return key.length() >= 2 && name.length() <= MAX_NAME_LENGTH && key.split(" ").length <= MAX_NAME_WORDS
-				&& !NOT_CONCEPTS.contains(ConceptKey.words(name)) && text.contains(" " + key + " ");
+				&& !NOT_FIRST_WORDS.contains(ConceptKey.words(clean(name)).split(" ")[0]) && text.contains(" " + key + " ");
 	}
 
 	private static String clean(String name) {

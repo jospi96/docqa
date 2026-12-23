@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import dev.docqa.learning.ConceptService.Edge;
 import dev.docqa.map.ConceptMapService.MapContent;
+import dev.docqa.map.ConceptMapService.MapEdge;
 import dev.docqa.map.ConceptMapService.MapNode;
 
 class MapPlannerTest {
@@ -19,10 +20,11 @@ class MapPlannerTest {
 			new Edge(3, 1, "serve alla"), new Edge(4, 5, "si trasmette per"));
 
 	@Test
-	void intornoAUnConcettoCiSonoSoloQuelliCollegati() {
-		MapContent map = MapPlanner.around(1, NAMES, EDGES);
-		assertThat(map.nodes()).extracting(MapNode::name).containsExactly("fotosintesi", "cloroplasto", "clorofilla");
-		assertThat(map.edges()).hasSize(2);
+	void intornoAUnConcettoCiSonoICollegamentiEISoggettiVicini() {
+		MapContent map = MapPlanner.around(1, NAMES, EDGES, List.of(2L, 4L));
+		assertThat(map.nodes()).extracting(MapNode::name).containsExactly("fotosintesi", "cloroplasto", "clorofilla", "calore",
+				"conduzione");
+		assertThat(map.edges()).contains(new MapEdge("1", "2", "avviene nel"), new MapEdge("1", "4", ""));
 	}
 
 	@Test

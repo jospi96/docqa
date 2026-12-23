@@ -95,7 +95,9 @@ public class ConceptMapService {
 
 		MapContent content;
 		if (hasTopic) {
-			content = MapPlanner.around(findConcept(graph, topic).id(), names, graph.edges());
+			long concept = findConcept(graph, topic).id();
+			content = MapPlanner.around(concept, names, graph.edges(),
+					concepts.relatedSubjects(ownerId, documentId, concept));
 		} else {
 			String filename = jdbc.queryForObject("SELECT filename FROM document WHERE id = ?", String.class, documentId);
 			content = MapPlanner.ofDocument(filename.replaceFirst("(?i)\\.pdf$", ""), names, graph.edges());

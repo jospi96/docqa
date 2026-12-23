@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import dev.docqa.learning.ConceptService.Edge;
 import dev.docqa.map.ConceptMapService.MapContent;
@@ -20,16 +21,19 @@ final class MapPlanner {
 	static final long DOCUMENT_ROOT = 0;
 
 	private static final int MAX_NODES = 18;
-	private static final int MAX_DEPTH = 3;
-	private static final int MAX_CHILDREN = 5;
+	private static final int MAX_DEPTH = 2;
+	private static final int MAX_ROOT_CHILDREN = 6;
+	private static final int MAX_CHILDREN = 4;
 	private static final int DOCUMENT_THEMES = 5;
 
 	private MapPlanner() {
 	}
 
-	/** Mappa intorno a un concetto. Il primo nodo è il centro. */
-	static MapContent around(long root, Map<Long, String> names, List<Edge> edges) {
-		return expand(root, names, edges, new ArrayList<>());
+	/** Mappa intorno a un concetto: prima ciò che gli è collegato, poi i soggetti trattati negli stessi passaggi. */
+	static MapContent around(long root, Map<Long, String> names, List<Edge> edges, List<Long> relatedSubjects) {
+		List<Edge> candidates = linksOf(root, edges);
+		relatedSubjects.stream().filter(names::containsKey).forEach(id -> candidates.add(new Edge(root, id, "")));
+		return expand(root, names, edges, candidates);
 	}
 
 	/** Mappa di un documento: al centro il titolo, da cui partono i concetti con più collegamenti. */
@@ -49,6 +53,13 @@ final class MapPlanner {
 		return expand(DOCUMENT_ROOT, allNames, edges, themes);
 	}
 
+	/** Prima ciò che il concetto fa, poi ciò che lo riguarda. */
+	private static List<Edge> linksOf(long node, List<Edge> edges) {
+		return edges.stream().filter(e -> e.source() == node || e.target() == node)
+				.sorted(Comparator.comparing(e -> e.source() != node))
+				.collect(Collectors.toCollection(ArrayList::new));
+	}
+
 	private static MapContent expand(long root, Map<Long, String> names, List<Edge> edges, List<Edge> fromRoot) {
 		Map<Long, Integer> depths = new LinkedHashMap<>();
 		depths.put(root, 0);
@@ -60,14 +71,9 @@ final class MapPlanner {
 				continue;
 			}
 			int children = 0;
-			// Prima ciò che il concetto fa, poi ciò che lo riguarda
-			List<Edge> candidates = new ArrayList<>(node == root ? fromRoot : List.of());
-			edges.stream().filter(e -> e.source() == node || e.target() == node)
-					.sorted(Comparator.comparing(e -> e.source() != node))
-					.forEach(candidates::add);
-			for (Edge edge : candidates) {
+			for (Edge edge : node == root ? fromRoot : linksOf(node, edges)) {
 				long other = edge.source() == node ? edge.target() : edge.source();
-				if (children < MAX_CHILDREN && depths.size() < MAX_NODES && !depths.containsKey(other)) {
+				if (children < (node == root ? MAX_ROOT_CHILDREN : MAX_CHILDREN) && depths.size() < MAX_NODES && !depths.containsKey(other)) {
 					depths.put(other, depths.get(node) + 1);
 					chosen.add(edge);
 					queue.add(other);

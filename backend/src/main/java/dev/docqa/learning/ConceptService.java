@@ -1,6 +1,7 @@
 package dev.docqa.learning;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -190,6 +191,33 @@ public class ConceptService {
 				(rs, rowNum) -> new Edge(rs.getLong("source_id"), rs.getLong("target_id"), rs.getString("label")),
 				ownerId, documentId, documentId);
 		return new Graph(nodes, edges, nodes.size());
+	}
+
+	/**
+	 * I soggetti di cui parlano i passaggi che citano un concetto, a partire da quelli in cui è più presente.
+	 * Servono quando il testo sottintende il collegamento: "La fotosintesi... La clorofilla assorbe la luce".
+	 */
+	public List<Long> relatedSubjects(long ownerId, UUID documentId, long conceptId) {
+		record Subject(long id, String key, String content) {
+		}
+		List<Subject> subjects = jdbc.query("""
+				SELECT r.source_id, k.concept_key, c.content
+				FROM concept_mention m JOIN concept k ON k.id = m.concept_id
+				    JOIN chunk c ON c.id = m.chunk_id JOIN concept_relation r ON r.chunk_id = c.id
+				WHERE k.id = ? AND k.owner_id = ? AND (?::uuid IS NULL OR c.document_id = ?::uuid)
+				ORDER BY r.id
+				""",
+				(rs, rowNum) -> new Subject(rs.getLong("source_id"), rs.getString("concept_key"), rs.getString("content")),
+				conceptId, ownerId, documentId, documentId);
+		Map<Long, Integer> weights = new LinkedHashMap<>();
+		for (Subject subject : subjects) {
+			String text = " " + ConceptKey.ofText(subject.content()) + " ";
+			weights.merge(subject.id(), text.split(" " + subject.key() + " ", -1).length - 1, Integer::sum);
+		}
+		weights.remove(conceptId);
+		return weights.entrySet().stream()
+				.sorted(Map.Entry.<Long, Integer>comparingByValue().reversed())
+				.map(Map.Entry::getKey).toList();
 	}
 
 	public ConceptDetail detail(long ownerId, long conceptId) {
